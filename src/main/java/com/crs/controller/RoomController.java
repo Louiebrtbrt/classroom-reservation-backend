@@ -205,8 +205,8 @@ public class RoomController {
             // 6. Walk-in (no reservation): create one for this session
             if (!hasOwnReservation) {
                 try {
-                    db.update("INSERT INTO reservations (room_id, teacher_id, start_time, end_time, status) "
-                            + "VALUES (?, ?, ?, ?, 'approved')", roomId, teacherId, currentTime, sessionEnd);
+                    db.update("INSERT INTO reservations (room_id, teacher_id, start_time, end_time, status, type) "
+                            + "VALUES (?, ?, ?, ?, 'approved', 'walk-in')", roomId, teacherId, currentTime, sessionEnd);
                 } catch (DataAccessException e) {
                     log.error("CREATE CHECK-IN SESSION ERROR", e);
                 }

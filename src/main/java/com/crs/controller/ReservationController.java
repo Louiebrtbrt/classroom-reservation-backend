@@ -102,7 +102,7 @@ public class ReservationController {
     public ResponseEntity<Object> list() {
         String sql = "SELECT reservations.id, reservations.room_id, rooms.name AS room_name, "
                 + "reservations.teacher_id, users.name AS teacher_name, reservations.start_time, "
-                + "reservations.end_time, reservations.status, reservations.created_at "
+                 + "reservations.end_time, reservations.status, reservations.type, reservations.created_at "
                 + "FROM reservations "
                 + "JOIN rooms ON reservations.room_id = rooms.id "
                 + "JOIN users ON reservations.teacher_id = users.id "
