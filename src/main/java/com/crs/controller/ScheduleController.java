@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 // Replaces routes/schedules.js (fixed weekly class schedules of each room)
@@ -35,6 +36,11 @@ public class ScheduleController {
         List<Map<String, Object>> rows = db.rows(
                 "SELECT name FROM users WHERE id = ? AND role = 'teacher' AND account_status = 'active'", teacherId);
         return rows.isEmpty() ? null : String.valueOf(rows.get(0).get("name"));
+    }
+
+    // A teacher may only manage schedules that belong to himself/herself (admin sends no requester).
+    private boolean notOwner(String requesterRole, Object requesterId, Object ownerId) {
+        return "teacher".equals(requesterRole) && !String.valueOf(ownerId).equals(String.valueOf(requesterId));
     }
 
     @GetMapping
@@ -59,6 +65,8 @@ public class ScheduleController {
     public ResponseEntity<Object> create(@RequestBody Map<String, Object> body) {
         Object roomId = body.get("room_id");
         Object teacherId = body.get("teacher_id");
+        Object requesterId = body.get("requester_id");
+        String requesterRole = Helpers.str(body, "requester_role");
         Object day = body.get("day_of_week");
         String start = Helpers.str(body, "start_time");
         String end = Helpers.str(body, "end_time");
@@ -69,6 +77,10 @@ public class ScheduleController {
 
         if (Helpers.falsy(teacherId)) {
             return Resp.fail(400, "Please choose a teacher.");
+        }
+
+        if (notOwner(requesterRole, requesterId, teacherId)) {
+            return Resp.fail(403, "You can only add classes to your own schedule.");
         }
 
         if (start.compareTo(end) >= 0) {
@@ -103,6 +115,8 @@ public class ScheduleController {
     public ResponseEntity<Object> update(@PathVariable("id") String scheduleId,
                                          @RequestBody Map<String, Object> body) {
         Object teacherId = body.get("teacher_id");
+        Object requesterId = body.get("requester_id");
+        String requesterRole = Helpers.str(body, "requester_role");
         Object day = body.get("day_of_week");
         String start = Helpers.str(body, "start_time");
         String end = Helpers.str(body, "end_time");
@@ -120,9 +134,14 @@ public class ScheduleController {
         }
 
         try {
-            List<Map<String, Object>> rows = db.rows("SELECT room_id FROM fixed_schedules WHERE id = ?", scheduleId);
+            List<Map<String, Object>> rows = db.rows("SELECT room_id, teacher_id FROM fixed_schedules WHERE id = ?", scheduleId);
             if (rows.isEmpty()) {
                 return Resp.fail(404, "Schedule not found.");
+            }
+
+            if (notOwner(requesterRole, requesterId, rows.get(0).get("teacher_id"))
+                    || notOwner(requesterRole, requesterId, teacherId)) {
+                return Resp.fail(403, "You can only edit your own schedule.");
             }
 
             String teacherName = findTeacherName(teacherId);
@@ -155,8 +174,19 @@ public class ScheduleController {
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Object> delete(@PathVariable("id") String scheduleId) {
+    public ResponseEntity<Object> delete(@PathVariable("id") String scheduleId,
+                                         @RequestParam(name = "requester_id", required = false) String requesterId,
+                                         @RequestParam(name = "requester_role", required = false) String requesterRole) {
         try {
+            List<Map<String, Object>> rows = db.rows("SELECT teacher_id FROM fixed_schedules WHERE id = ?", scheduleId);
+            if (rows.isEmpty()) {
+                return Resp.fail(404, "Schedule not found.");
+            }
+
+            if (notOwner(requesterRole, requesterId, rows.get(0).get("teacher_id"))) {
+                return Resp.fail(403, "You can only delete your own schedule.");
+            }
+
             int changed = db.update("DELETE FROM fixed_schedules WHERE id = ?", scheduleId);
             if (changed == 0) {
                 return Resp.fail(404, "Schedule not found.");
