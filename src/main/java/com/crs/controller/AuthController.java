@@ -186,6 +186,23 @@ public class AuthController {
             return Resp.error(400, "Passwords do not match.");
         }
 
+
+        try {
+            int reapplied = db.update(
+                    "UPDATE users SET name = ?, password = ?, class_subject = ?, account_status = 'pending' "
+                    + "WHERE username = ? AND role = 'teacher' AND account_status = 'rejected'",
+                    name, password, classSubject, email);
+            if (reapplied > 0) {
+                emailService.send(email, "CRS teacher account received",
+                        "Your teacher account request has been submitted and is awaiting admin approval.");
+                return Resp.ok(Resp.map("message", "Request sent! Your account is pending admin approval. We'll email you at " + email + " once it's approved.",
+                        "pending", true));
+            }
+        } catch (DataAccessException e) {
+            log.error("TEACHER RE-REGISTER ERROR", e);
+            return Resp.error(500, "Failed to register.");
+        }
+
         long newId;
         try {
             newId = db.insert("INSERT INTO users (name, username, password, role, account_status, email_verified, "
