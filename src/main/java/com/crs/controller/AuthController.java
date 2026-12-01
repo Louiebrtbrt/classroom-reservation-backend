@@ -204,7 +204,7 @@ public class AuthController {
         Map<String, Object> user = Resp.map("id", newId, "name", name, "username", email,
                 "role", "teacher", "account_status", "pending");
 
-        return Resp.ok(Resp.map("message", "Registration successful. Your account is awaiting admin approval.",
+        return Resp.ok(Resp.map("message", "Request sent! Your account is pending admin approval. We'll email you at " + email + " once it's approved.",
                 "pending", true, "user", user));
     }
 
