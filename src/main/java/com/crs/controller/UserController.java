@@ -81,8 +81,12 @@ public class UserController {
                 return Resp.fail(404, "Teacher not found.");
             }
 
-            emailService.send(String.valueOf(teacher.get("username")), "CRS account approved",
-                    "Hi " + teacher.get("name") + ", your teacher account has been approved. You can now sign in.");
+            emailService.send(String.valueOf(teacher.get("username")), "Your CRS teacher account is approved",
+                    "Hi " + teacher.get("name") + ",\n\n"
+                    + "Good news! Your teacher account for the Classroom Reservation System has been approved by the admin.\n\n"
+                    + "You can now sign in using this email (" + teacher.get("username") + ") and the password you registered with.\n\n"
+                    + "Sign in here: https://mc-classroomreservation.github.io/CRS/\n\n"
+                    + "- Classroom Reservation System");
 
             return Resp.json(Resp.map("message", "Teacher approved successfully."));
         } catch (DataAccessException e) {
