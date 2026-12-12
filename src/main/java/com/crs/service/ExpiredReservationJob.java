@@ -22,7 +22,7 @@ public class ExpiredReservationJob {
     }
 
     // Runs every 60 seconds (first run after 60 seconds, like setInterval).
-    @Scheduled(initialDelay = 60000, fixedRate = 60000)
+    @Scheduled(initialDelay = 10000, fixedRate = 5000)
     public void completeExpiredReservations() {
         String currentTime = Helpers.nowInManila();
 
