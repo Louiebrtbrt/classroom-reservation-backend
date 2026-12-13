@@ -149,6 +149,10 @@ public class AuthController {
             return Resp.error(400, "Passwords do not match.");
         }
 
+                if (!canSendCode(email)) {
+            return Resp.error(429, "Too many code requests. Please wait 15 minutes and try again.");
+        }
+
         String code = Helpers.generateVerificationCode();
         String expires = Helpers.manilaTimeFromDate(Instant.now().plusMillis(TEN_MINUTES_MS));
 
@@ -342,6 +346,10 @@ public class AuthController {
             return Resp.error(400, "Email is required.");
         }
 
+        if (!canSendCode(username)) {
+            return Resp.error(429, "Too many code requests. Please wait 15 minutes and try again.");
+        }
+
         List<Map<String, Object>> rows;
         try {
             rows = db.rows("SELECT id, email_verified FROM users WHERE username = ? AND role = 'student'", username);
@@ -377,6 +385,10 @@ public class AuthController {
 
     // --------------------------------------------------------- password reset
 
+    private boolean canSendCode(String email) {
+        return limiter.tryAcquire("send:" + email.strip().toLowerCase(Locale.ROOT), 3);
+    }
+
     private boolean tooManyResetAttempts(String email) {
         long[] entry = resetFailures.get(email);
         if (entry == null) return false;
@@ -405,6 +417,10 @@ public class AuthController {
 
         if (!Helpers.isValidEmail(email)) {
             return Resp.error(400, "Please enter a valid email address.");
+        }
+
+        if (!canSendCode(email)) {
+            return Resp.error(429, "Too many code requests. Please wait 15 minutes and try again.");
         }
 
         List<Map<String, Object>> rows;
