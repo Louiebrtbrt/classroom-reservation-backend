@@ -57,7 +57,7 @@ public class AuthController {
             return Resp.error(500, "Database error");
         }
 
-        if (results.isEmpty() || !Objects.equals(results.get(0).get("password"), password)) {
+        if (results.isEmpty() || !Helpers.passwordMatches(password, results.get(0).get("password"))) {
             return Resp.error(401, "Incorrect username or password.");
         }
 
@@ -75,6 +75,14 @@ public class AuthController {
 
         if ("student".equals(role) && !Helpers.truthy(user.get("email_verified"))) {
             return Resp.error(403, "Please verify your email before signing in.");
+        }
+
+        if (Helpers.isPlainPassword(user.get("password"))) {
+            try {
+                db.update("UPDATE users SET password = ? WHERE id = ?", Helpers.hashPassword(password), user.get("id"));
+            } catch (DataAccessException e) {
+                log.warn("PASSWORD REHASH FAILED", e);
+            }
         }
 
         user.remove("password");
@@ -127,7 +135,7 @@ public class AuthController {
             Object existingId = existing.get(0).get("id");
             try {
                 db.update("UPDATE users SET name = ?, password = ?, verification_code = ?, "
-                        + "verification_code_expires = ? WHERE id = ?", name, password, code, expires, existingId);
+                        + "verification_code_expires = ? WHERE id = ?", name, Helpers.hashPassword(password), code, expires, existingId);
             } catch (DataAccessException e) {
                 log.error("STUDENT REGISTER UPDATE ERROR", e);
                 return Resp.error(500, "Failed to register.");
@@ -144,7 +152,7 @@ public class AuthController {
         try {
             newId = db.insert("INSERT INTO users (name, username, password, role, account_status, email_verified, "
                     + "verification_code, verification_code_expires) VALUES (?, ?, ?, 'student', 'active', 0, ?, ?)",
-                    name, email, password, code, expires);
+                    name, email, Helpers.hashPassword(password), code, expires);
         } catch (DuplicateKeyException e) {
             return Resp.error(400, "That email is already registered.");
         } catch (DataAccessException e) {
@@ -191,7 +199,7 @@ public class AuthController {
             int reapplied = db.update(
                     "UPDATE users SET name = ?, password = ?, class_subject = ?, account_status = 'pending' "
                     + "WHERE username = ? AND role = 'teacher' AND account_status = 'rejected'",
-                    name, password, classSubject, email);
+                    name, Helpers.hashPassword(password), classSubject, email);
             if (reapplied > 0) {
                 emailService.send(email, "CRS teacher account received",
                         "Your teacher account request has been submitted and is awaiting admin approval.");
@@ -207,7 +215,7 @@ public class AuthController {
         try {
             newId = db.insert("INSERT INTO users (name, username, password, role, account_status, email_verified, "
                     + "class_subject) VALUES (?, ?, ?, 'teacher', 'pending', 1, ?)",
-                    name, email, password, classSubject);
+                    name, email, Helpers.hashPassword(password), classSubject);
         } catch (DuplicateKeyException e) {
             return Resp.error(400, "That email is already registered.");
         } catch (DataAccessException e) {
@@ -437,7 +445,7 @@ public class AuthController {
 
         try {
             db.update("UPDATE users SET password = ?, verification_code = NULL, verification_code_expires = NULL "
-                    + "WHERE id = ?", newPassword, user.get("id"));
+                    + "WHERE id = ?", Helpers.hashPassword(newPassword), user.get("id"));
         } catch (DataAccessException e) {
             log.error("RESET PASSWORD UPDATE ERROR", e);
             return Resp.error(500, "Failed to reset password.");

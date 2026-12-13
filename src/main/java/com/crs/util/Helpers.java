@@ -10,6 +10,7 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Map;
 import java.util.regex.Pattern;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 // Replaces helpers.js (everything except sendEmail, which is in EmailService).
 public final class Helpers {
@@ -103,5 +104,26 @@ public final class Helpers {
         } catch (DateTimeParseException ex) {
             return start.compareTo(end) >= 0;
         }
+    }
+
+    // ---- Password hashing (BCrypt) ----
+    private static final BCryptPasswordEncoder ENCODER = new BCryptPasswordEncoder();
+
+    /** Turns a plain password into a BCrypt hash for storing. */
+    public static String hashPassword(String raw) {
+        return ENCODER.encode(raw);
+    }
+
+    /** True if the password matches. Also accepts old plain-text passwords. */
+    public static boolean passwordMatches(String raw, Object stored) {
+        if (raw == null || stored == null) return false;
+        String s = String.valueOf(stored);
+        if (s.startsWith("$2")) return ENCODER.matches(raw, s);
+        return s.equals(raw);
+    }
+
+    /** True if the stored value is still an old plain-text password. */
+    public static boolean isPlainPassword(Object stored) {
+        return stored != null && !String.valueOf(stored).startsWith("$2");
     }
 }

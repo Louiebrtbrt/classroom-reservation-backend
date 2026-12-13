@@ -194,11 +194,11 @@ public class UserController {
                 return Resp.fail(404, "User not found.");
             }
 
-            if (!Objects.equals(rows.get(0).get("password"), currentPassword)) {
+            if (!Helpers.passwordMatches(currentPassword, rows.get(0).get("password"))) {
                 return Resp.fail(400, "Current password is incorrect.");
             }
 
-            db.update("UPDATE users SET password = ? WHERE id = ?", newPassword, userId);
+            db.update("UPDATE users SET password = ? WHERE id = ?", Helpers.hashPassword(newPassword), userId);
             return Resp.json(Resp.map("message", "Password changed successfully."));
         } catch (DataAccessException e) {
             log.error("CHANGE PASSWORD ERROR", e);
