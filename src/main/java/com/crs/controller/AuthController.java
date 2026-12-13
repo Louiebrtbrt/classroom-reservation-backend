@@ -18,8 +18,13 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import com.crs.security.AttemptLimiter;
+import com.crs.security.TokenService;
+import jakarta.servlet.http.HttpServletRequest;
+import java.time.Duration;
+import java.util.Locale;
 
-// Replaces routes/auth.js. All paths start with /api (same as app.use("/api", auth) in server.js).
+
 @RestController
 @RequestMapping("/api")
 public class AuthController {
@@ -27,6 +32,11 @@ public class AuthController {
 
     private static final long TEN_MINUTES_MS = 10 * 60 * 1000L;
     private static final int MAX_RESET_ATTEMPTS = 5;
+    private static final int MAX_LOGIN_ATTEMPTS = 5;
+    private static final int MAX_LOGIN_ATTEMPTS_IP = 50;
+    private static final Duration SHORT_SESSION = Duration.ofHours(12);
+    private static final Duration REMEMBERED_SESSION = Duration.ofDays(30);
+    private static final String TOO_MANY = "Too many incorrect attempts. Please wait 15 minutes and try again.";
 
     // email -> { number of wrong tries, time when the counter resets }
     private final Map<String, long[]> resetFailures = new ConcurrentHashMap<>();
@@ -34,20 +44,32 @@ public class AuthController {
     private final Db db;
     private final EmailService emailService;
 
-    public AuthController(Db db, EmailService emailService) {
+    private final TokenService tokens;
+    private final AttemptLimiter limiter;
+
+    public AuthController(Db db, EmailService emailService, TokenService tokens, AttemptLimiter limiter) {
         this.db = db;
         this.emailService = emailService;
+        this.tokens = tokens;
+        this.limiter = limiter;
     }
 
     // ------------------------------------------------------------------ login
 
     @PostMapping("/login")
-    public ResponseEntity<Map<String, Object>> login(@RequestBody Map<String, Object> body) {
+    public ResponseEntity<Map<String, Object>> login(@RequestBody Map<String, Object> body,
+                                                     HttpServletRequest request) {
         String username = Helpers.str(body, "username");
         String password = Helpers.str(body, "password");
 
         String sql = "SELECT id, name, username, password, role, account_status, email_verified, "
                 + "profile_image, student_id, year, block, course, class_subject FROM users WHERE username = ?";
+
+        String ipKey = "login-ip:" + request.getRemoteAddr();
+        if (!limiter.tryAcquire(ipKey, MAX_LOGIN_ATTEMPTS_IP)) {
+            log.warn("LOGIN BLOCKED for IP {}", request.getRemoteAddr());
+            return Resp.error(429, TOO_MANY);
+        }
 
         List<Map<String, Object>> results;
         try {
@@ -57,9 +79,19 @@ public class AuthController {
             return Resp.error(500, "Database error");
         }
 
+        String accountKey = results.isEmpty()
+                ? "login-name:" + Objects.toString(username, "").strip().toLowerCase(Locale.ROOT)
+                : "login:" + results.get(0).get("id");
+        if (!limiter.tryAcquire(accountKey, MAX_LOGIN_ATTEMPTS)) {
+            return Resp.error(429, TOO_MANY);
+        }
+
         if (results.isEmpty() || !Helpers.passwordMatches(password, results.get(0).get("password"))) {
             return Resp.error(401, "Incorrect username or password.");
         }
+
+        limiter.reset(accountKey);
+        limiter.release(ipKey);
 
         Map<String, Object> user = results.get(0);
         Object role = user.get("role");
@@ -87,7 +119,9 @@ public class AuthController {
 
         user.remove("password");
 
-        return Resp.ok(Resp.map("message", "Login successful", "user", user));
+        Duration lifetime = Boolean.TRUE.equals(body.get("remember")) ? REMEMBERED_SESSION : SHORT_SESSION;
+        String token = tokens.create(user.get("id"), role, lifetime);
+        return Resp.ok(Resp.map("message", "Login successful", "user", user, "token", token));
     }
 
     // -------------------------------------------------------- register student
@@ -266,6 +300,11 @@ public class AuthController {
             return Resp.error(400, "This account is already verified.");
         }
 
+        String verifyKey = "verify:" + user.get("id");
+        if (!limiter.tryAcquire(verifyKey, MAX_LOGIN_ATTEMPTS)) {
+            return Resp.error(429, TOO_MANY);
+        }
+
         String savedCode = (String) user.get("verification_code");
         if (Helpers.empty(savedCode) || !savedCode.equals(code)) {
             return Resp.error(400, "Incorrect verification code.");
@@ -288,7 +327,9 @@ public class AuthController {
         user.remove("verification_code_expires");
         user.put("email_verified", 1);
 
-        return Resp.ok(Resp.map("message", "Email verified successfully.", "user", user));
+        limiter.reset(verifyKey);
+        String token = tokens.create(user.get("id"), user.get("role"), SHORT_SESSION);
+        return Resp.ok(Resp.map("message", "Email verified successfully.", "user", user, "token", token));
     }
 
     // ------------------------------------------------------------- resend code
@@ -452,6 +493,7 @@ public class AuthController {
         }
 
         resetFailures.remove(email);
+        limiter.reset("login:" + user.get("id"));
         return Resp.ok(Resp.map("message", "Password updated. You can now sign in."));
     }
 }
