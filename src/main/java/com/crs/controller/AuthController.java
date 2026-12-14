@@ -82,6 +82,7 @@ public class AuthController {
         String accountKey = results.isEmpty()
                 ? "login-name:" + Objects.toString(username, "").strip().toLowerCase(Locale.ROOT)
                 : "login:" + results.get(0).get("id");
+                 accountKey += "|" + request.getRemoteAddr();
         if (!limiter.tryAcquire(accountKey, MAX_LOGIN_ATTEMPTS)) {
             return Resp.error(429, TOO_MANY);
         }
@@ -509,7 +510,7 @@ public class AuthController {
         }
 
         resetFailures.remove(email);
-        limiter.reset("login:" + user.get("id"));
+
         return Resp.ok(Resp.map("message", "Password updated. You can now sign in."));
     }
 }
